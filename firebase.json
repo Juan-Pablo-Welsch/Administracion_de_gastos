@@ -4,7 +4,9 @@
     "ignore": [
       "firebase.json",
       "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "functions/**",
+      "**/*.log"
     ],
     "headers": [
       {
@@ -53,6 +55,7 @@
     {
       "source": "functions",
       "codebase": "default",
+      "backendSpecTimeoutSeconds": 30,
       "disallowLegacyRuntimeConfig": true,
       "ignore": [
         "node_modules",

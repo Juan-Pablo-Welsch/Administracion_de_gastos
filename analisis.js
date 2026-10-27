@@ -20,6 +20,7 @@ const auth = getAuth(app);
 const functions = getFunctions(app);
 const responderPreguntaFinanciera = httpsCallable(functions, 'responderPreguntaFinanciera');
 const generarResumenNarrativo = httpsCallable(functions, 'generarResumenNarrativo');
+const crearSuscripcionMP = httpsCallable(functions, 'crearSuscripcionMP');
 
 let graficoEvolucion = null, chartBarrasH = null, chartLineasSalud = null;
 
@@ -115,12 +116,19 @@ onAuthStateChanged(auth, async (user) => {
                         backdrop-filter: blur(8px)
                         -webkit-backdrop-filter: blur(8px)
                     `
-                }).then((result) => {
-                    if (result.isConfirmed) {
-                        window.open("https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_plan_id=9c1ac7363ca448a98c8a212de92028a8", "_blank");
-                        window.location.href = "index.html"; 
-                    } else {
-                        window.location.href = "index.html"; 
+                                }).then(async (result) => {
+                    if (!result.isConfirmed) {
+                        window.location.href = "index.html";
+                        return;
+                    }
+                    Swal.fire({ title: 'Generando link de pago...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    try {
+                        const resultado = await crearSuscripcionMP({ familiaId: familiaIdActual });
+                        window.location.href = resultado.data.init_point;
+                    } catch (error) {
+                        console.error("Error generando suscripción:", error);
+                        await Swal.fire('Error', 'No se pudo generar el link de pago. Intentá de nuevo.', 'error');
+                        window.location.href = "index.html";
                     }
                 });
             }

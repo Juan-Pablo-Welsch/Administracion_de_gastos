@@ -10,7 +10,7 @@ const MP_WEBHOOK_SECRET = defineSecret("MP_WEBHOOK_SECRET");
 
 // 💰 EL PRECIO VIVE ACÁ — cambiar este número alcanza para ajustar la suscripción
 const PRECIO_PRO_ARS = 3500;
-const URL_APP = "https://zorwel-gastos-mensuales.firebaseapp.com/index.html";
+const URL_APP = "https://zorwel-gastos-mensuales.firebaseapp.com/exito.html"; // adonde vuelve el usuario después de pagar
 
 exports.procesarMovimientoPorVoz = onCall(
   { secrets: [GEMINI_API_KEY], region: "us-central1" },
