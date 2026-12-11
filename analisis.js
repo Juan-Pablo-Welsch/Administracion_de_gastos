@@ -268,9 +268,15 @@ async function buscarFijosImpagos() {
                     where("categoria", "==", catKey),
                     where("tipo", "==", "egreso")
                 );
-                const pagosSnap = await getDocs(qPagos);
+                                const pagosSnap = await getDocs(qPagos);
                 let pagado = 0;
-                pagosSnap.forEach(d => pagado += (parseFloat(d.data().monto) || 0));
+                pagosSnap.forEach(d => {
+                    const m = d.data();
+                    // Misma regla que el dashboard: solo cuentan los egresos cargados como pago del fijo.
+                    // Los pagos de deudas viejas (esFijo: false) no se descuentan de la cuota del mes.
+                    if (m.esFijo !== true) return;
+                    pagado += parseFloat(m.monto) || 0;
+                });
 
                 if (pagado < montoEstimado) {
                     hallazgos.push({
