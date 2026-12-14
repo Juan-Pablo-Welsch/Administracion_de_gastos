@@ -46,7 +46,8 @@ const procesarMovimientoPorVoz = httpsCallable(functions, 'procesarMovimientoPor
 
 let usuarioActual = null;
 let familiaIdActual = null; 
-let rolUsuarioActual = 'admin'; 
+let rolUsuarioActual = 'admin';
+let casaEsPro = false; // se completa en mostrarApp con el es_pro real de la casa 
 
 
 const MOVIMIENTOS_COLLECTION = "movimientos";
@@ -326,7 +327,8 @@ async function mostrarApp(user) {
                 }
             }
 
-                        aplicarCandadosSaaS(dataFamilia.es_pro);
+                                    casaEsPro = dataFamilia.es_pro === true;
+            aplicarCandadosSaaS(casaEsPro);
 
         } else if (rolUsuarioActual === 'admin') {
             const familiaVIPs = [
@@ -348,7 +350,8 @@ async function mostrarApp(user) {
 
             console.log("🏗️ Cimientos de la casa construidos.");
 
-            aplicarCandadosSaaS(tieneProGratis);
+                        casaEsPro = tieneProGratis;
+            aplicarCandadosSaaS(casaEsPro);
         }
 
         const tieneConfiguracion = await cargarCategoriasUsuario();
@@ -774,9 +777,13 @@ async function procesarAudioGrabado() {
 
         completarFormularioConVoz(resultado.data);
 
-    } catch (error) {
+        } catch (error) {
         console.error("Error procesando audio:", error);
-        mostrarNotificacion('error', 'No se pudo interpretar el audio. Probá cargar el movimiento manualmente.');
+        if (error.code === 'functions/permission-denied') {
+            mostrarPaywallPro();
+        } else {
+            mostrarNotificacion('error', 'No se pudo interpretar el audio. Probá cargar el movimiento manualmente.');
+        }
     } finally {
         iconoVoz.textContent = '🎤';
         textoVoz.textContent = 'Cargar por voz';
@@ -798,6 +805,8 @@ if (btnVoz) {
     btnVoz.addEventListener('click', () => {
         if (grabandoVoz) {
             detenerGrabacionVoz();
+        } else if (!casaEsPro) {
+            mostrarPaywallPro();
         } else {
             iniciarGrabacionVoz();
         }
@@ -3446,9 +3455,10 @@ window.mostrarPaywallPro = () => {
                 localStorage.setItem('zorwel_pago_pendiente', 'true');
                 window.location.href = resultado.data.init_point;
 
-            } catch (error) {
+                        } catch (error) {
                 console.error("Error generando suscripción:", error);
-                Swal.fire('Error', 'No se pudo generar el link de pago. Intentá de nuevo.', 'error');
+                const motivoClaro = ['functions/permission-denied', 'functions/already-exists'].includes(error.code);
+                Swal.fire('Error', motivoClaro ? error.message : 'No se pudo generar el link de pago. Intentá de nuevo.', 'error');
             }
         }
     });
@@ -3459,9 +3469,8 @@ window.mostrarPaywallPro = () => {
 // ==========================================
 window.actualizarModulosPro = (totalIngresos, totalEgresos, egresosPorCategoria, mesSeleccionado) => {
     
-    // 🔑 LA LLAVE MAESTRA PRO
-    // (OJO: Cambiá "usuarioActual.esPro" por el nombre exacto de la variable que uses en tu base de datos para saber si pagó)
-    const esUsuarioPro = rolUsuarioActual === 'admin' || (usuarioActual && usuarioActual.es_pro === true) || (window.datosFamiliaActual && window.datosFamiliaActual.es_pro === true);
+        // 🔑 LA LLAVE PRO: el es_pro real de la casa (lo escribe solo el webhook de Mercado Pago o el Panel Maestro)
+    const esUsuarioPro = casaEsPro;
 
     // --- 1. MATEMÁTICA DEL PRONÓSTICO INTELIGENTE ---
     const hoy = new Date();
@@ -3773,6 +3782,10 @@ window.abrirConfiguracionLimites = async () => {
 
 // 💎 GESTOR DE PERMISOS SaaS (FREE vs PRO)
 function aplicarCandadosSaaS(esPro) {
+    // 0. Candado a la carga por voz: etiqueta 🔒 PRO para las casas gratis
+    const badgeVoz = document.getElementById('badge-voz-pro');
+    if (badgeVoz) badgeVoz.classList.toggle('hidden', !!esPro);
+
     // 1. Candado al Pronóstico
     const pronosticoValor = document.getElementById('pronostico-valor');
     if (pronosticoValor) {

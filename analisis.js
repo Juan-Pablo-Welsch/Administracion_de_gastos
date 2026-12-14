@@ -216,6 +216,12 @@ const DEUDAS_COLLECCION = "deudas_pendientes";
 const FIJOS_CONFIG_COLLECCION = "fijos_config";
 const MESES_A_ESCANEAR = 12;
 
+function escaparHTML(texto) {
+    return String(texto ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 function mesActualRef() {
     const hoy = new Date();
     return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
@@ -314,7 +320,7 @@ async function marcarComoDeuda(hallazgo, botonEl) {
             fecha_saldada: null
         });
 
-        const filaEl = botonEl.closest('div.flex.justify-between');
+                const filaEl = botonEl.closest('[data-card-impago]');
         if (filaEl) filaEl.remove();
 
         await cargarDeudasActivas();
@@ -354,14 +360,19 @@ async function cargarDeudasActivas() {
 
             return `
                 <div class="p-3 bg-gray-50 dark:bg-slate-700/50 border border-gray-100 dark:border-gray-600 rounded-xl">
-                    <div class="flex justify-between items-start mb-2">
+                                        <div class="flex justify-between items-start mb-2">
                         <div>
-                            <p class="text-sm font-bold text-gray-800 dark:text-white">${d.label}</p>
-                            <p class="text-[10px] text-gray-500 dark:text-gray-400">Origen: ${d.mes_origen} · Debía: ${formatoMoneda.format(d.monto_original)}</p>
+                            <p class="text-sm font-bold text-gray-800 dark:text-white">${escaparHTML(d.label)}</p>
+                            <p class="text-[10px] text-gray-500 dark:text-gray-400">Origen: ${d.mes_origen} · Debía: ${formatoMoneda.format(d.monto_original)}${d.monto_original_anterior !== undefined ? ' (corregido)' : ''}</p>
                         </div>
-                        <button data-idx="${i}" class="btn-registrar-pago bg-primary hover:bg-blue-700 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
-                            💳 Registrar Pago
-                        </button>
+                        <div class="flex flex-col gap-1 items-stretch">
+                            <button data-idx="${i}" class="btn-registrar-pago bg-primary hover:bg-blue-700 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
+                                💳 Registrar Pago
+                            </button>
+                            <button data-idx="${i}" class="btn-corregir-monto text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:text-primary transition-colors">
+                                ✏️ Corregir monto
+                            </button>
+                        </div>
                     </div>
                     <div class="w-full bg-gray-200 dark:bg-slate-600 rounded-full h-2 mb-1">
                         <div class="bg-success h-2 rounded-full transition-all" style="width: ${porcentaje}%"></div>
@@ -373,10 +384,17 @@ async function cargarDeudasActivas() {
             `;
         }).join('');
 
-        document.querySelectorAll('.btn-registrar-pago').forEach(btn => {
+                document.querySelectorAll('.btn-registrar-pago').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 const idx = parseInt(e.currentTarget.dataset.idx);
                 abrirModalRegistrarPago(window._deudasActivas[idx]);
+            });
+        });
+
+        document.querySelectorAll('.btn-corregir-monto').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const idx = parseInt(e.currentTarget.dataset.idx);
+                abrirModalCorregirMonto(window._deudasActivas[idx]);
             });
         });
 
@@ -467,6 +485,58 @@ async function cargarDeudasSaldadas() {
     } catch (error) {
         console.error("Error cargando deudas saldadas:", error);
         contenedor.innerHTML = '<p class="text-xs text-red-500">Error al cargar el historial.</p>';
+    }
+}
+async function abrirModalCorregirMonto(deuda) {
+    const pagado = (deuda.pagos || []).reduce((sum, p) => sum + (parseFloat(p.monto) || 0), 0);
+
+    const { value: nuevoMonto } = await Swal.fire({
+        title: `✏️ Corregir: ${escaparHTML(deuda.label)}`,
+        html: `
+            <div class="text-left space-y-1">
+                <p class="text-xs text-gray-500 dark:text-gray-400">Monto actual de la deuda: <b>${formatoMoneda.format(deuda.monto_original)}</b></p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">Ya pagado: <b>${formatoMoneda.format(pagado)}</b></p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">Ingresá el monto correcto del total adeudado:</p>
+            </div>
+        `,
+        input: 'number',
+        inputValue: deuda.monto_original,
+        showCancelButton: true,
+        confirmButtonText: 'Guardar',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#1D4ED8',
+        background: document.documentElement.classList.contains('dark') ? '#1e293b' : '#ffffff',
+        color: document.documentElement.classList.contains('dark') ? '#f8fafc' : '#1f2937',
+        preConfirm: (valor) => {
+            const monto = parseFloat(valor);
+            if (!monto || monto <= 0) {
+                Swal.showValidationMessage('Ingresá un monto válido.');
+                return false;
+            }
+            if (monto <= pagado) {
+                Swal.showValidationMessage(`Ya pagaste ${formatoMoneda.format(pagado)}: el monto tiene que ser mayor.`);
+                return false;
+            }
+            return monto;
+        }
+    });
+
+    if (nuevoMonto === undefined || nuevoMonto === deuda.monto_original) return;
+
+    try {
+        await updateDoc(doc(db, DEUDAS_COLLECCION, deuda.id), {
+            monto_original: nuevoMonto,
+            // se conserva el monto del primer registro, aunque se corrija varias veces
+            monto_original_anterior: deuda.monto_original_anterior ?? deuda.monto_original,
+            monto_corregido_el: new Date()
+        });
+
+        Swal.fire({ icon: 'success', title: 'Monto corregido', timer: 1800, showConfirmButton: false });
+        await cargarDeudasActivas();
+
+    } catch (error) {
+        console.error("Error corrigiendo el monto:", error);
+        Swal.fire('Error', 'No se pudo corregir el monto.', 'error');
     }
 }
 
@@ -577,14 +647,22 @@ function renderizarImpagosDetectados(hallazgos) {
     }
 
     contenedor.innerHTML = hallazgos.map((h, i) => `
-        <div class="flex justify-between items-center p-3 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/50 rounded-xl">
-            <div>
-                <p class="text-sm font-bold text-gray-800 dark:text-white">${h.label}</p>
-                <p class="text-[10px] text-gray-500 dark:text-gray-400">Mes: ${h.mes_origen} · Pendiente: ${formatoMoneda.format(h.monto_original)}</p>
+        <div data-card-impago class="p-3 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/50 rounded-xl">
+            <div class="flex justify-between items-start gap-3 flex-wrap">
+                <div>
+                    <p class="text-sm font-bold text-gray-800 dark:text-white">${escaparHTML(h.label)}</p>
+                    <p class="text-[10px] text-gray-500 dark:text-gray-400">Mes: ${h.mes_origen} · Sin cubrir según la app: ${formatoMoneda.format(h.monto_original)}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="number" min="1" step="0.01" data-idx="${i}" value="${h.monto_original}"
+                        class="input-monto-deuda w-28 p-1.5 border border-gray-300 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-slate-700"
+                        title="Monto que realmente adeudás. Corregilo si no coincide con tu boleta.">
+                    <button data-idx="${i}" class="btn-marcar-deuda bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
+                        + Marcar como Deuda
+                    </button>
+                </div>
             </div>
-            <button data-idx="${i}" class="btn-marcar-deuda bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors">
-                + Marcar como Deuda
-            </button>
+            <p class="text-[10px] text-gray-400 mt-1">El monto es una sugerencia: confirmalo o corregilo antes de marcar.</p>
         </div>
     `).join('');
 
@@ -592,8 +670,16 @@ function renderizarImpagosDetectados(hallazgos) {
 
     document.querySelectorAll('.btn-marcar-deuda').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            const idx = parseInt(e.target.dataset.idx);
-            marcarComoDeuda(window._hallazgosImpagos[idx], e.target);
+            const idx = parseInt(e.currentTarget.dataset.idx);
+            const input = document.querySelector(`.input-monto-deuda[data-idx="${idx}"]`);
+            const monto = parseFloat(input.value);
+
+            if (!monto || monto <= 0) {
+                Swal.fire('Atención', 'Ingresá un monto válido para la deuda.', 'warning');
+                return;
+            }
+
+            marcarComoDeuda({ ...window._hallazgosImpagos[idx], monto_original: monto }, e.currentTarget);
         });
     });
 }

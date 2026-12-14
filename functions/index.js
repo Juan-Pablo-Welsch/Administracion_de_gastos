@@ -12,14 +12,51 @@ const MP_WEBHOOK_SECRET = defineSecret("MP_WEBHOOK_SECRET");
 const PRECIO_PRO_ARS = 3500;
 const URL_APP = "https://zorwel-gastos-mensuales.firebaseapp.com/exito.html"; // adonde vuelve el usuario después de pagar
 
+// ====================================================================
+// 🔐 AUTORIZACIÓN EN EL SERVIDOR
+// La casa y el plan se leen de Firestore con permisos de administrador.
+// ====================================================================
+async function obtenerCasaDelUsuario(request) {
+  const admin = require("firebase-admin");
+  if (!admin.apps.length) admin.initializeApp();
+  const db = admin.firestore();
+
+  const email = String(request.auth.token.email || "").toLowerCase().trim();
+  let familiaId = request.auth.uid;
+  let rol = "admin";
+
+  if (email) {
+    const invSnap = await db.collection("invitaciones").doc(email).get();
+    if (invSnap.exists) {
+      const inv = invSnap.data();
+      familiaId = inv.familia_id || inv.uid || familiaId;
+      rol = inv.rol || "dependiente";
+    }
+  }
+
+  const casaSnap = await db.collection("familias").doc(familiaId).get();
+  const casa = casaSnap.exists ? casaSnap.data() : {};
+
+  return { familiaId, rol, esPro: casa.es_pro === true };
+}
+
+async function exigirCasaPro(request) {
+  const casa = await obtenerCasaDelUsuario(request);
+  if (!casa.esPro) {
+    throw new HttpsError("permission-denied", "Esta función es parte del plan Premium.");
+  }
+  return casa;
+}
+
 exports.procesarMovimientoPorVoz = onCall(
   { secrets: [GEMINI_API_KEY], region: "us-central1" },
   async (request) => {
 
-    // 🔐 Solo usuarios logueados pueden usar esto
+        // 🔐 Solo usuarios logueados de una casa Premium
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Debés iniciar sesión para usar esta función.");
     }
+    await exigirCasaPro(request);
 
     const { audioBase64, mimeType, categorias, fechaHoy } = request.data;
 
@@ -106,9 +143,10 @@ Respondé ÚNICAMENTE con el JSON pedido, sin texto adicional ni explicaciones.`
 exports.generarResumenNarrativo = onCall(
   { secrets: [GEMINI_API_KEY], region: "us-central1" },
   async (request) => {
-    if (!request.auth) {
+        if (!request.auth) {
       throw new HttpsError("unauthenticated", "Debés iniciar sesión.");
     }
+    await exigirCasaPro(request);
 
     const { datosResumen } = request.data;
     if (!datosResumen) {
@@ -209,9 +247,10 @@ function calcularConsulta(movimientos, filtro) {
 exports.responderPreguntaFinanciera = onCall(
   { secrets: [GEMINI_API_KEY], region: "us-central1" },
   async (request) => {
-    if (!request.auth) {
+        if (!request.auth) {
       throw new HttpsError("unauthenticated", "Debés iniciar sesión.");
     }
+    await exigirCasaPro(request);
 
     const { pregunta, resumenDatos, movimientos, periodo, fechaHoy } = request.data;
 
@@ -345,11 +384,17 @@ exports.crearSuscripcionMP = onCall(
       throw new HttpsError("unauthenticated", "Debés iniciar sesión.");
     }
 
-    const { familiaId } = request.data;
-    const emailUsuario = request.auth.token.email;
+        const emailUsuario = request.auth.token.email;
 
-    if (!familiaId) {
-      throw new HttpsError("invalid-argument", "Falta el ID de la casa.");
+    // La casa se determina en el servidor: lo que mande el navegador no cuenta
+    const casa = await obtenerCasaDelUsuario(request);
+    const familiaId = casa.familiaId;
+
+    if (casa.rol !== "admin") {
+      throw new HttpsError("permission-denied", "Solo un administrador de la casa puede contratar Premium.");
+    }
+    if (casa.esPro) {
+      throw new HttpsError("already-exists", "Esta casa ya tiene Premium activo.");
     }
 
         // Se carga acá adentro, no arriba de todo, para que el deploy no se demore leyendo este paquete

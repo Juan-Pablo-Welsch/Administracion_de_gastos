@@ -3,7 +3,7 @@
 // Estrategia: Cache-First para el shell, Network-First para datos
 // ============================================================
 
-const CACHE_VERSION = 'zorwel-v3.5';
+const CACHE_VERSION = 'zorwel-v3.7';
 
 // 🏠 APP SHELL: archivos propios que SÍ podemos cachear
 const APP_SHELL = [
