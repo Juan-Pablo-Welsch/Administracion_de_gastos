@@ -1721,6 +1721,8 @@ async function cargarMovimientos(mesSeleccionado) {
     // --- VARIABLES DE CÁLCULO ---
     let totalIngresos = 0;
     let totalEgresosVariables = 0;
+    let totalPagosDeuda = 0;
+    const pagosDeudaPorCategoria = {};
     const egresosPorCategoria = {}; 
     const ingresosPorCategoria = {}; 
     listaMovimientos.innerHTML = ''; 
@@ -1731,6 +1733,7 @@ async function cargarMovimientos(mesSeleccionado) {
         const esParaMi = data.destinatario === usuarioActual.email;
         const esIngreso = data.tipo === 'ingreso';
         const esFijo = data.esFijo && data.tipo === 'egreso';
+        const esPagoDeuda = data.esPagoDeuda === true && data.tipo === 'egreso';
 
         let debeSumar = false;
         if (rolUsuarioActual === 'admin') {
@@ -1746,6 +1749,10 @@ async function cargarMovimientos(mesSeleccionado) {
             if (esIngreso || data.esMesada) {
                 totalIngresos += data.monto;
                 ingresosPorCategoria[data.categoria] = (ingresosPorCategoria[data.categoria] || 0) + data.monto; 
+                        } else if (esPagoDeuda) {
+                // Sale plata este mes, pero no es gasto variable ni fijo del mes
+                totalPagosDeuda += data.monto;
+                pagosDeudaPorCategoria[data.categoria] = (pagosDeudaPorCategoria[data.categoria] || 0) + data.monto;
             } else if (!esFijo) { 
                 totalEgresosVariables += data.monto;
             }
@@ -1798,9 +1805,17 @@ async function cargarMovimientos(mesSeleccionado) {
     }
 
     // Si es hijo, los gastos fijos de la casa no cuentan en su balance personal
-    const fijosParaCalculo = (rolUsuarioActual === 'admin') ? totalPagadoFijo : 0;
-    const totalEgresos = fijosParaCalculo + totalEgresosVariables;
+        const fijosParaCalculo = (rolUsuarioActual === 'admin') ? totalPagadoFijo : 0;
+    const totalEgresos = fijosParaCalculo + totalEgresosVariables + totalPagosDeuda;
     const balance = totalIngresos - totalEgresos;
+
+    // Línea del Resumen: cuánto de los egresos son pagos de deudas de meses anteriores
+    const lineaPagosDeuda = document.getElementById('linea-pagos-deuda');
+    const montoPagosDeuda = document.getElementById('monto-pagos-deuda');
+    if (lineaPagosDeuda && montoPagosDeuda) {
+        montoPagosDeuda.textContent = formatoMoneda.format(totalPagosDeuda);
+        lineaPagosDeuda.classList.toggle('hidden', totalPagosDeuda <= 0);
+    }
 
   // --- ACTUALIZACIÓN DE TARJETAS (SISTEMA UNIFICADO) ---
 
@@ -1857,7 +1872,8 @@ hacerTocableMovil(elBalance, 'Balance Actual', balance, balance >= 0 ? 'text-gre
     
     // --- ANÁLISIS PORCENTUAL ---
     const pctFijos = totalIngresos > 0 ? (fijosParaCalculo / totalIngresos) * 100 : 0;
-    const pctVars = totalIngresos > 0 ? (totalEgresosVariables / totalIngresos) * 100 : 0;
+        const pctVars = totalIngresos > 0 ? (totalEgresosVariables / totalIngresos) * 100 : 0;
+    const pctDeudas = totalIngresos > 0 ? (totalPagosDeuda / totalIngresos) * 100 : 0;
     const pctBal = totalIngresos > 0 ? (balance / totalIngresos) * 100 : 0;
 
     // Buscamos los elementos una sola vez
@@ -1868,7 +1884,12 @@ hacerTocableMovil(elBalance, 'Balance Actual', balance, balance >= 0 ? 'text-gre
     // Actualizamos solo si existen en el HTML actual
     if (elPctFijos) elPctFijos.textContent = `${pctFijos.toFixed(1)}%`;
     if (elPctVars) elPctVars.textContent = `${pctVars.toFixed(1)}%`;
-    if (elPctBal) elPctBal.textContent = `${pctBal.toFixed(1)}%`;
+        if (elPctBal) elPctBal.textContent = `${pctBal.toFixed(1)}%`;
+
+    const filaPctDeudas = document.getElementById('fila-pct-deudas');
+    const elPctDeudas = document.getElementById('pct-deudas-vs-ingreso');
+    if (filaPctDeudas) filaPctDeudas.classList.toggle('hidden', totalPagosDeuda <= 0);
+    if (elPctDeudas) elPctDeudas.textContent = `${pctDeudas.toFixed(1)}%`;
 
     // --- TOP CATEGORÍAS (SISTEMA CORREGIDO) ---
     const contenedorTopVars = document.getElementById('top-gastos-variables');
@@ -1876,8 +1897,10 @@ hacerTocableMovil(elBalance, 'Balance Actual', balance, balance >= 0 ? 'text-gre
 
     if (contenedorTopVars) {
         // Sacamos los fijos de la lista de variables y cortamos en 3
-        const topVars = Object.entries(egresosPorCategoria)
-            .filter(([cat, monto]) => fijosPagados[cat] === undefined) 
+                const topVars = Object.entries(egresosPorCategoria)
+            .filter(([cat, monto]) => fijosPagados[cat] === undefined)
+            .map(([cat, monto]) => [cat, monto - (pagosDeudaPorCategoria[cat] || 0)])
+            .filter(([cat, monto]) => monto > 0)
             .sort((a, b) => b[1] - a[1])
             .slice(0, 3);
             

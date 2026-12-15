@@ -359,6 +359,10 @@
     </div>
 </div>
 
+                                <p id="linea-pagos-deuda" class="hidden mt-3 text-[11px] sm:text-xs text-center text-gray-500 dark:text-gray-400">
+                    Los egresos incluyen <span id="monto-pagos-deuda" class="font-bold inline-block sensitive-data resumen-data">$0</span> de pagos de deudas de meses anteriores.
+                </p>
+
                 <p class="mt-4 text-xs sm:text-sm text-center flex justify-center items-center gap-1 cursor-pointer group w-fit mx-auto" onclick="verInfoIPC()">
             Inflación Personal (vs. Mes Anterior): 
             <span id="ipc-valor" class="font-semibold text-gray-600 dark:text-gray-300">--</span>
@@ -504,6 +508,10 @@
                 <p class="flex justify-between items-center text-sm">
                     <span class="font-medium text-gray-700">Gastos Variables / Ingreso Total:</span>
                     <span id="pct-variables-vs-ingreso" class="font-bold text-lg text-danger">--</span>
+                </p>
+                                <p id="fila-pct-deudas" class="hidden flex justify-between items-center text-sm">
+                    <span class="font-medium text-gray-700">Pagos de deudas anteriores / Ingreso Total:</span>
+                    <span id="pct-deudas-vs-ingreso" class="font-bold text-lg text-danger">--</span>
                 </p>
                 <p class="flex justify-between items-center text-sm border-t pt-3">
                     <span class="font-medium text-gray-700">Ahorro/Remanente:</span>
