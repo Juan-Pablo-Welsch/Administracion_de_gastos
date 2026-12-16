@@ -1722,6 +1722,7 @@ async function cargarMovimientos(mesSeleccionado) {
     let totalIngresos = 0;
     let totalEgresosVariables = 0;
     let totalPagosDeuda = 0;
+    let totalMesadasPagadas = 0;
     const pagosDeudaPorCategoria = {};
     const egresosPorCategoria = {}; 
     const ingresosPorCategoria = {}; 
@@ -1733,7 +1734,10 @@ async function cargarMovimientos(mesSeleccionado) {
         const esParaMi = data.destinatario === usuarioActual.email;
         const esIngreso = data.tipo === 'ingreso';
         const esFijo = data.esFijo && data.tipo === 'egreso';
-        const esPagoDeuda = data.esPagoDeuda === true && data.tipo === 'egreso';
+                const esPagoDeuda = data.esPagoDeuda === true && data.tipo === 'egreso';
+        // La mesada es una ENTRADA solo para quien la recibe (el hijo). Para el administrador que la paga es una salida.
+        const esMesadaPagada = data.esMesada === true && rolUsuarioActual === 'admin';
+        const esEntrada = esIngreso || (data.esMesada === true && !esMesadaPagada);
 
         let debeSumar = false;
         if (rolUsuarioActual === 'admin') {
@@ -1746,15 +1750,16 @@ async function cargarMovimientos(mesSeleccionado) {
         }
 
         if (debeSumar) {
-            if (esIngreso || data.esMesada) {
+                        if (esEntrada) {
                 totalIngresos += data.monto;
                 ingresosPorCategoria[data.categoria] = (ingresosPorCategoria[data.categoria] || 0) + data.monto; 
                         } else if (esPagoDeuda) {
                 // Sale plata este mes, pero no es gasto variable ni fijo del mes
                 totalPagosDeuda += data.monto;
                 pagosDeudaPorCategoria[data.categoria] = (pagosDeudaPorCategoria[data.categoria] || 0) + data.monto;
-            } else if (!esFijo) { 
+                        } else if (!esFijo) { 
                 totalEgresosVariables += data.monto;
+                if (esMesadaPagada) totalMesadasPagadas += data.monto;
             }
 
             if (!esIngreso && !data.esMesada) { 
@@ -1765,7 +1770,7 @@ async function cargarMovimientos(mesSeleccionado) {
         // --- DIBUJO DE LA TABLA (Mantenemos tu lógica de privacidad) ---
         const fechaPartes = data.fecha.split('-'); 
         const fechaDDMM = `${fechaPartes[2]}/${fechaPartes[1]}`;
-        const tipoIcono = (esIngreso || data.esMesada) ? '<span class="text-success inline-block ml-1" title="INGRESO">▲</span>' : '<span class="text-danger inline-block ml-1" title="EGRESO">▼</span>';
+                const tipoIcono = esEntrada ? '<span class="text-success inline-block ml-1" title="INGRESO">▲</span>' : '<span class="text-danger inline-block ml-1" title="EGRESO">▼</span>';
 
         let categoriaLabel = CATEGORIA_LABEL_MAP[data.categoria] || data.categoria; 
         let detalleAMostrar = data.detalle || 'Sin detalle';
@@ -1779,7 +1784,7 @@ async function cargarMovimientos(mesSeleccionado) {
 
                 const tr = document.createElement('tr');
         tr.dataset.filaMovimiento = 'true';
-        tr.className = (esIngreso || data.esMesada) ? 'row-ingreso hover:bg-gray-50' : 'row-egreso hover:bg-gray-50';
+                tr.className = esEntrada ? 'row-ingreso hover:bg-gray-50' : 'row-egreso hover:bg-gray-50';
         tr.innerHTML = `
             <td class="px-2 sm:px-4 py-3 text-left font-semibold text-xs sm:text-sm whitespace-nowrap">${fechaDDMM}${tipoIcono}</td>
             <td class="px-2 sm:px-4 py-3 text-left ${esFijo ? 'text-blue-600 font-semibold' : 'text-gray-800'}">
@@ -1954,7 +1959,7 @@ hacerTocableMovil(elBalance, 'Balance Actual', balance, balance >= 0 ? 'text-gre
             listaMini.innerHTML = '<p class="text-[10px] text-gray-500 italic text-center py-2">No hay gastos recientes.</p>';
         } else {
             ultimos3.forEach((m, index) => {
-                const esIngreso = m.tipo === 'ingreso' || m.esMesada;
+                                const esIngreso = m.tipo === 'ingreso' || (m.esMesada && rolUsuarioActual !== 'admin');
                 const color = esIngreso ? 'text-success' : 'text-gray-700 dark:text-gray-200';
                 const signo = esIngreso ? '+' : '-';
                 const catLabel = CATEGORIA_LABEL_MAP[m.categoria] || m.categoria;
@@ -1981,7 +1986,7 @@ hacerTocableMovil(elBalance, 'Balance Actual', balance, balance >= 0 ? 'text-gre
     calcularYMostrarIPC(totalEgresos, totalEgresosAnterior);
     generarGraficoEgresos(egresosPorCategoria);
     generarGraficoIngresos(ingresosPorCategoria);
-    actualizarModulosPro(totalIngresos, totalEgresos, egresosPorCategoria, mesSeleccionado); 
+        actualizarModulosPro(totalIngresos, totalEgresos, egresosPorCategoria, mesSeleccionado, totalMesadasPagadas); 
     analizarTendencias(egresosPorCategoria, {});
     calcularTotales(movimientosMesActual);
     aplicarRestriccionesHijo();
@@ -3490,7 +3495,7 @@ window.mostrarPaywallPro = () => {
 // ==========================================
 // 🚀 MOTOR DE CÁLCULO PRO (Versión Definitiva)
 // ==========================================
-window.actualizarModulosPro = (totalIngresos, totalEgresos, egresosPorCategoria, mesSeleccionado) => {
+window.actualizarModulosPro = (totalIngresos, totalEgresos, egresosPorCategoria, mesSeleccionado, mesadasPagadas = 0) => {
     
         // 🔑 LA LLAVE PRO: el es_pro real de la casa (lo escribe solo el webhook de Mercado Pago o el Panel Maestro)
     const esUsuarioPro = casaEsPro;
@@ -3507,7 +3512,8 @@ window.actualizarModulosPro = (totalIngresos, totalEgresos, egresosPorCategoria,
     }
 
     // 🧮 SEPARACIÓN DE GASTOS PARA NO PROYECTAR FIJOS
-    let totalFijosMes = 0;
+        // Las mesadas ya pagadas son salida real del mes: no se proyectan como ritmo diario
+    let totalFijosMes = mesadasPagadas;
     let totalVariablesMes = 0;
 
     for (let cat in egresosPorCategoria) {
